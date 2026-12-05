@@ -1,0 +1,6 @@
+path: /home/nobody-le/hoop_dataset
+train: images/train
+val: images/val
+
+names:
+  0: hoop

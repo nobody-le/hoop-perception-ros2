@@ -1,0 +1,22 @@
+hoop_yolo_node:
+  ros__parameters:
+    model_path: models/hoop.onnx
+    color_topic: /astra_s/color/image_raw
+    color_info_topic: /astra_s/color/camera_info
+    depth_topic: /astra_s/depth/image_raw
+    depth_info_topic: /astra_s/depth/camera_info
+    output_topic: /perception/hoop_target
+    target_frame: base_link
+    diameter_m: 0.47
+    conf_threshold: 0.25
+    iou_threshold: 0.45
+    input_size: 640
+    bbox_margin: 0.10
+    min_depth_m: 0.15
+    max_depth_m: 2.5
+    tf_timeout_sec: 0.3
+    tf_use_latest_on_failure: true
+    orange_h_min: 5
+    orange_h_max: 30
+    orange_s_min: 70
+    orange_v_min: 40

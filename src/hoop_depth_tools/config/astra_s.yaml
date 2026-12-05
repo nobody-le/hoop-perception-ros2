@@ -1,0 +1,30 @@
+depth_probe:
+  ros__parameters:
+    depth_topic: /astra_s/depth/image_raw
+    camera_info_topic: /astra_s/depth/camera_info
+    roi_topic: /depth_probe/roi
+    pixel_topic: /depth_probe/pixel
+    point_topic: /depth_probe/point
+    valid_topic: /depth_probe/valid
+    target_frame: base_link
+    min_depth_m: 0.05
+    max_depth_m: 5.0
+    default_roi_size: 21
+    pixel_radius: 5
+    tf_timeout_sec: 0.1
+    tf_use_latest_on_failure: true
+    log_period_sec: 2.0
+
+depth_quality:
+  ros__parameters:
+    depth_topic: /astra_s/depth/image_raw
+    camera_info_topic: /astra_s/depth/camera_info
+    roi_x: 220
+    roi_y: 140
+    roi_width: 200
+    roi_height: 200
+    frames: 30
+    stride: 2
+    min_depth_m: 0.1
+    max_depth_m: 2.5
+    output_csv: depth_quality.csv
