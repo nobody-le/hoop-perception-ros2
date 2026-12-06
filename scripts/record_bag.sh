@@ -9,8 +9,5 @@ echo "recording to $OUT"
 ros2 bag record -o "$OUT" \
   /astra_s/color/image_raw \
   /astra_s/color/camera_info \
-  /astra_s/depth/image_raw \
-  /astra_s/depth/camera_info \
   /tf /tf_static \
-  /perception/hoop_target \
-  /perception/hoop_target_v2
+  /perception/hoop_target

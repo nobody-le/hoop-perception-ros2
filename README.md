@@ -3,15 +3,13 @@
 基于 ROS 2 Jazzy + Orbbec Astra S 的实时篮筐检测与三维定位实验工程。
 
 - 实时检测画面：<http://localhost:8082/>（1×TTA，GPU 可用时自动用 GPU）
-- v1 三维页面：<http://localhost:8083/>（默认版本）
-- v2 实验页面：<http://localhost:8084/>（RANSAC 椭圆 + 深度融合，默认不自启）
-- 标准输出：`/perception/hoop_target`（v1）和 `/perception/hoop_target_v2`（v2）
+- 三维页面：<http://localhost:8083/>
+- 标准输出：`/perception/hoop_target`
 
 > `base_link` 在本工程中定义为**相机安装座**：节点发布静态
 > `base_link -> astra_s_link`（identity）。真实机器人部署时替换为实测外参。
 >
-> v1 是当前推荐版本；v2 是实验分支，中心位置与 v1 基本一致，主要增量是
-> 椭圆法向和深度来源，代价是延迟更高。
+> 当前版本为 v1：bbox + 已知圈径，只用彩色图，不使用深度。
 
 ---
 
@@ -28,10 +26,8 @@ hoop-perception-ros2/
 │   └── ros2_astra_camera/           # vendored Orbbec 驱动（上游 f7e71d9）
 ├── demo/
 │   ├── hoop_target_demo.py          # v1：bbox + 已知圈径
-│   ├── hoop_target_v2.py            # v2：RANSAC 椭圆 + 深度融合
 │   ├── hoop_live_fast.py            # 8082 MJPEG 检测页
-│   ├── hoop_dashboard.py            # 8083 v1 页面
-│   └── hoop_dashboard_v2.py         # 8084 v2 页面
+│   └── hoop_dashboard.py            # 8083 页面
 ├── deploy/                          # 可移植 runner / systemd 安装
 ├── scripts/                         # 一键启动、停止、录包、回放、采数据
 ├── tools/annotate_video.py          # 手机视频离线标注
@@ -75,7 +71,7 @@ cd ~/projects/hoop-perception-ros2
 # 首次：构建 ROS 2 工作区
 ./scripts/build.sh
 
-# 启动相机 + 8082 快速画面 + v1 目标 + 8083 页面
+# 启动相机 + 8082 快速画面 + 目标节点 + 8083 页面
 ./scripts/start_live.sh
 ```
 
@@ -86,20 +82,13 @@ cd ~/projects/hoop-perception-ros2
 1. 若工作区未构建，先执行 `scripts/build.sh`；
 2. 若没有 `astra_camera_node`，通过 `deploy/run_hoop_camera.sh` 启动相机
    （WSL 下会自动尝试 `usbipd attach`，默认 busid `5-2`）；
-3. 启动 8082、v1 target、8083 dashboard，PID 写入 `logs/`；
+3. 启动 8082、target、8083 dashboard，PID 写入 `logs/`；
 4. 若 8082/8083 已被占用会直接报错，不会和已安装的 systemd demo 混跑。
 
 停止：
 
 ```bash
 ./scripts/stop_live.sh
-```
-
-### 可选：v2 实验页面
-
-```bash
-./scripts/start_v2.sh     # 需要 v1 正在运行；打开 http://localhost:8084/
-./scripts/stop_v2.sh
 ```
 
 ### 可选：systemd 开机自启
@@ -109,7 +98,7 @@ cd ~/projects/hoop-perception-ros2
 sudo systemctl start hoop-camera hoop-fast hoop-target hoop-dashboard
 ```
 
-安装脚本只 enable v1 四个服务；v2 单元安装但不 enable，避免实验版本覆盖默认版本。
+安装脚本 enable 四个服务。
 
 ### Python / GPU 选择
 
@@ -152,7 +141,6 @@ sudo systemctl start hoop-camera hoop-fast hoop-target hoop-dashboard
 /tf_static
 ```
 
-v2 回放还需要 `/astra_s/depth/image_raw` 和 `/astra_s/depth/camera_info`。
 如果 bag 里没有 `astra_s_link -> astra_s_color_optical_frame`，v1 会因 TF 缺失
 发布 `INVALID`；此时重新录一段包含 `/tf`、`/tf_static` 的 bag。
 
@@ -185,12 +173,10 @@ SDR 视频用 `--gamma 1.0`。该工具使用 4×TTA + 时序 3/8 + 显示端宽
 ```text
 /astra_s/color/image_raw
 /astra_s/color/camera_info
-/astra_s/depth/image_raw
-/astra_s/depth/camera_info
 /tf  /tf_static
 ```
 
-录包命令见 `scripts/record_bag.sh`。
+录包命令见 `scripts/record_bag.sh`。深度流仍由相机驱动发布，但当前测量不使用；细黑圈在深度图上基本无回波。
 
 ### 5.2 训练集采集
 
@@ -230,8 +216,7 @@ python src/hoop_yolo/train/export_onnx.py \
 
 | 方案 | 做法 | 优点 | 代价 |
 |---|---|---|---|
-| **v1（默认）** | YOLO bbox 中心 + bbox 宽度 + 已知圈径 0.47 m | 简单、稳定、延迟低（~20–50 ms）、不依赖深度 | 圆心是 bbox 中心；法向固定竖直；单目尺度受 bbox 抖动影响 |
-| **v2（实验）** | RANSAC 椭圆 + 已知圈径 + 深度门控融合 | 有椭圆法向、深度来源，debug 更完整 | RANSAC 候选评分开销大（页面 stamp age 约 250 ms）；深度只在背板/周边有效；轮廓椭圆仍是外圈近似 |
+| **v1（当前）** | YOLO bbox 中心 + bbox 宽度 + 已知圈径 0.47 m | 简单、稳定、延迟低（~20–50 ms）、不依赖深度 | 圆心是 bbox 中心；法向固定竖直；单目尺度受 bbox 抖动影响 |
 | **快速画面 8082** | 1×TTA + GPU（可用时） | 12–17 fps，快速移动更连续 | 1×TTA 对极端姿态的鲁棒性不如 4×TTA |
 | **标准画面（未启用）** | 4×TTA + CPU | 框更稳、更紧 | 约 7.5 fps，快速移动容易丢帧 |
 | **320×240@30** | 降分辨率换帧率 | 29 fps | 当前模型 **0 检出**（篮圈太小），不可用 |
@@ -239,8 +224,7 @@ python src/hoop_yolo/train/export_onnx.py \
 
 关键取舍：
 
-- **深度不直接测篮圈**：Astra S 在 1.9 m 处对细黑圈基本无回波；有效点集中在背板右侧和地面。
-- **v2 的深度是“背板/周边约束”**，不是篮圈表面的直接深度；因此用 `rim_depth_offset_m=0.03` 做圈面偏移，再 70% 深度 + 30% 椭圆位姿融合。
+- **当前版本不用深度**：Astra S 在 1.9 m 处对细黑圈基本无回波；有效点集中在背板右侧和地面，所以只用彩色图 + 已知圈径。
 - **手机视频优于现场相机**的主要原因是输入差异：手机 1080p30，Astra S 640×480 约 14–17 fps；不是模型本身在离线时突然变强。
 - **短时预测已从 v1 移除**；当前 v1 无预测，检测丢失即 `LOST`。
 
@@ -264,18 +248,12 @@ image 640 x 480
 D = 0.47 m
 ```
 
-v1 深度：
+距离：
 
 ```text
 z = fx * D / bbox_width_px
 x = (u - cx) * z / fx
 y = (v - cy) * z / fy
-```
-
-v2 椭圆尺度使用椭圆长轴 `major`：
-
-```text
-z_pose = fx * D / major_px
 ```
 
 再经 TF 从 `astra_s_color_optical_frame` 变到 `base_link`。
@@ -288,28 +266,13 @@ z_pose = fx * D / major_px
 - `HoopTarget.header.frame_id = base_link`。
 - 状态：`TRACKING / DEGRADED / LOST / INVALID / OUT_OF_FOV`。
 
-### 7.3 深度-彩色配准
+### 7.3 深度为何不参与测量
 
-驱动开启 `depth_registration:=true` 后：
+- Astra S 在 1.9 m 处对细黑圈基本无回波；深度整体有效率约 7.1–7.6%；
+- 有效点主要在背板右侧和地面，篮圈环上基本为 0；
+- 因此当前版本不使用深度，只用彩色图 + 已知圈径。
 
-- 深度图 `frame_id` 是 `astra_s_color_optical_frame`，说明已对齐到彩色；
-- 但 `/astra_s/depth/camera_info` 的 `K` 全是 `NaN`（驱动问题）；
-- 因此 v2 **不使用 depth K，直接用彩色 K**；
-- 深度整体有效率约 7.1–7.6%；
-- 篮圈 bbox 内约 700–800 个有效点（背板右侧），篮圈环上基本为 0；
-- v2 在 bbox 外扩 30% 区域取有效深度中值，缓存 0.5 s，`|z_depth - z_pose| < 0.20 m` 才融合；
-- 融合后 `source=YOLO_DEPTH`，否则 `YOLO_MONO`。
-
-### 7.4 v2 RANSAC 椭圆
-
-- 以 YOLO bbox 为先验，生成 600 个候选椭圆（中心、长短轴、±6° 滚转）；
-- 在 bbox 区域计算 Canny 水平边缘的距离变换；
-- 对候选椭圆采样 48 点，统计篮圈条带内距离 < 2 px 的内点数 + 覆盖率；
-- 对长轴偏离 bbox、中心偏移加惩罚；
-- 最优椭圆做 0.4 当前 + 0.6 历史的平滑；
-- 失败回退 bbox 椭圆；当前场景 debug 通常显示 `ellipse=ransac`。
-
-### 7.5 指标口径
+### 7.4 指标口径
 
 - 有框帧：该帧至少一个经过时序确认的框；
 - 平均置信度：有框帧的最大确认框分数均值；
@@ -335,15 +298,13 @@ z_pose = fx * D / major_px
 
 - 640×480 彩色约 **14–17 fps**；320×240 可到 **29 fps**，但当前模型 0 检出；
 - 快速画面 1×TTA 约 **12–17 fps**；标准 4×TTA CPU 约 **7.5 fps**；
-- v1 当前示例：`bbox 139×61px → z=1.93 m`，中心约 `(1.93, −0.06, 0.28)`，`YOLO_MONO`；
-- v2 当前示例：`ellipse=ransac 143/23 → z_pose=1.91 m`，深度 `1.96 m → 1.93 m`，`diff≈+0.05 m`，中心 `(1.925, −0.055, 0.274)`，`YOLO_DEPTH`；
-- v2 与 v1 中心差约 **1 cm**；v2 的增量主要是法向和深度来源，不是中心精度大幅提升。
+- 当前示例：`bbox 139×61px → z=1.93 m`，中心约 `(1.93, −0.06, 0.28)`，`YOLO_MONO`。
 
 ### 8.3 结论
 
-1. 当前场景优先用 **v1**：简单、延迟低、中心稳定；v2 保留作对比。
+1. 当前场景用 **v1**：简单、延迟低、中心稳定。
 2. 想接近手机视频的快速运动表现，最大瓶颈是 **相机 640×480@14–17 fps**，不是后处理。
-3. 深度-彩色配准已修正到“可用深度中值”的级别，但篮圈本身仍无深度；v2 的深度是背板约束。
+3. 深度不参与测量：细黑圈基本无回波，有效点主要在背板/地面。
 4. 当前是演示/实验工程，不是验收级精度系统；验收级需要真值链、标定和更好的传感器/分割模型。
 
 ---
@@ -355,10 +316,9 @@ z_pose = fx * D / major_px
 
 ```bash
 ros2 topic echo /perception/hoop_target
-ros2 topic echo /perception/hoop_target_v2
 ```
 
-- 页面：8082/8083/8084（见上）。
+- 页面：8082/8083（见上）。
 - 运行测试：
 
 ```bash
@@ -372,8 +332,7 @@ colcon test-result --verbose
 
 - `base_link` 是相机安装座，不是机器人基座；需要填入真实外参。
 - v1 的圆心是检测框中心，不是内圈圆心；z 来自 bbox 宽度，受检测框抖动影响。
-- v2 的 RANSAC 椭圆多数情况下拟合的是篮圈外沿/横条，不是内圈孔；深度只来自背板周边。
-- 深度相机 `camera_info.K` 为 NaN，使用彩色 K 是当前驱动的 workaround。
+- 深度不参与测量：细黑圈基本无回波；当前只用彩色图 + 已知圈径。
 - 手机 HLG 视频必须做 gamma/tonemap，否则模型几乎无响应。
 - 仓库不含数据集、训练视频和现场 bag；只包含模型和代码。
 - 快速画面默认 1×TTA；极端姿态下可能不如 4×TTA。

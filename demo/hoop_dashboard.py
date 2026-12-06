@@ -26,6 +26,7 @@ SOURCE_NAMES = {
     2: "YOLO_MONO",
     3: "DEPTH_ONLY",
 }
+MEASURED_MAX_AGE_MS = 500.0
 
 lock = threading.Lock()
 latest = {"ok": False}
@@ -37,6 +38,25 @@ def _finite(v):
         return v if math.isfinite(v) else None
     except Exception:
         return None
+
+
+def measurement_state(d):
+    """Return (state, reason); MEASURED needs a fresh, finite, TRACKING result."""
+    if not d.get("ok"):
+        return "INVALID", "no data"
+    status = d.get("status")
+    if status != 1:
+        return "INVALID", f"status {d.get('status_name', status)}"
+    age = d.get("age_ms")
+    if age is None or age > MEASURED_MAX_AGE_MS:
+        return "INVALID", "stale"
+    stamp_age = d.get("stamp_age_ms")
+    if stamp_age is None or stamp_age > MEASURED_MAX_AGE_MS:
+        return "INVALID", "stale stamp"
+    center = d.get("center") or []
+    if len(center) != 3 or any(v is None for v in center):
+        return "INVALID", "center not finite"
+    return "MEASURED", "ok"
 
 
 class DashboardNode(Node):
@@ -80,6 +100,7 @@ def target_json():
         d["server_time"] = now
     else:
         d["server_time"] = now
+    d["measurement"], d["measurement_reason"] = measurement_state(d)
     d.pop("stamp_sec", None)
     return d
 
@@ -159,7 +180,7 @@ HTML = r"""<!doctype html>
   <section class="side">
     <div class="card">
       <div class="row">
-        <div class="badge-status s0" id="status"><span class="dot"></span><span id="statusText">WAITING</span></div>
+        <div class="badge-status s3" id="measure"><span class="dot"></span><span id="measureText">INVALID</span></div>
         <div class="sub">age <b id="age">—</b></div>
       </div>
       <div class="xyz">
@@ -175,6 +196,7 @@ HTML = r"""<!doctype html>
     <div class="card">
       <table>
         <tr><td>frame</td><td id="frame2">base_link</td></tr>
+        <tr><td>status</td><td id="status">—</td></tr>
         <tr><td>stamp</td><td id="stamp">—</td></tr>
         <tr><td>stamp age</td><td id="stage">—</td></tr>
         <tr><td>source</td><td id="source">—</td></tr>
@@ -198,10 +220,12 @@ const $ = id => document.getElementById(id);
 let lastOk = false;
 
 function fmt(v, d=3){ return (v===null || v===undefined || !isFinite(v)) ? '—' : Number(v).toFixed(d); }
-function setStatus(s, text){
-  const el = $('status');
-  el.className = 'badge-status s' + (s===null?0:s);
-  $('statusText').textContent = text;
+function setMeasure(state, reason){
+  const ok = state === 'MEASURED';
+  const el = $('measure');
+  el.className = 'badge-status ' + (ok ? 's1' : 's3');
+  el.title = reason || '';
+  $('measureText').textContent = ok ? 'MEASURED' : 'INVALID';
 }
 function stampText(s){
   if(!s) return '—';
@@ -216,21 +240,22 @@ async function poll(){
     $('conn').className = 'sub';
     if(!d.ok){
       lastOk = false;
-      setStatus(3, 'NO DATA');
+      setMeasure('INVALID', 'no data');
+      $('status').textContent = 'NO DATA';
       ['x','y','z','dist','conf'].forEach(id => $(id).textContent='—');
       $('confbar').style.width='0%';
       $('age').textContent='—'; $('stage').textContent='—';
       return;
     }
     lastOk = true;
+    setMeasure(d.measurement, d.measurement_reason);
     const c = d.center || [null,null,null];
     $('x').textContent = fmt(c[0]);
     $('y').textContent = fmt(c[1]);
     $('z').textContent = fmt(c[2]);
     const all = c.every(v => v!==null && isFinite(v));
     $('dist').textContent = all ? fmt(Math.hypot(c[0],c[1],c[2]),2)+' m' : '—';
-    $('status').className = 'badge-status s' + d.status;
-    $('statusText').textContent = d.status_name || S[d.status] || 'UNKNOWN';
+    $('status').textContent = d.status_name || S[d.status] || 'UNKNOWN';
     $('frame').textContent = d.frame_id || 'base_link';
     $('frame2').textContent = d.frame_id || 'base_link';
     $('stamp').textContent = stampText(d.stamp);
@@ -245,7 +270,8 @@ async function poll(){
   }catch(e){
     $('conn').textContent = 'dashboard offline';
     $('conn').className = 'sub err';
-    setStatus(3, 'OFFLINE');
+    setMeasure('INVALID', 'dashboard offline');
+    $('status').textContent = 'OFFLINE';
   }
 }
 poll();
